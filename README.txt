@@ -1,7 +1,8 @@
-1. Ambil data (Python 3.12+, di laptop):
-   pip install --upgrade garminconnect curl_cffi
-   python sync.py
-2. Online-kan folder ini (HTTPS), mis. Netlify Drop / Vercel / GitHub Pages.
-   JANGAN ikut upload garmin.json (data kesehatan pribadi).
-3. Buka di HP > "Add to Home Screen" > tab Data & target > pilih garmin.json.
-Tes lokal: python -m http.server  lalu buka http://localhost:8000
+1. Garmin Connect (web) > Settings > Personal API > buat key.
+2. Push folder ini ke repo GitHub, import ke Vercel (preset: Other).
+3. Vercel > Settings > Environment Variables:
+   GARMIN_PERSONAL_API_KEY = key dari Garmin
+   APP_PASSWORD = password bikinanmu (panjang)
+   lalu Redeploy.
+4. Buka aplikasi > Data & target > isi password > Sync.
+Jangan pernah commit API key ke GitHub.
