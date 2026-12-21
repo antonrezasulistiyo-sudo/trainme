@@ -75,10 +75,12 @@ function slots(){const run=[1,2,3,4,5,6,0].filter(d=>!offDays().includes(d)),o={
  if(n)o[run[n-1]]='long';if(n>1)o[run[n>2?1:0]]='sub';return o}
 function setType(key,t){const o=load('ov',{});o[key]=t;save('ov',o)}
 // Sesi sub-threshold bergilir: rep, jarak patokan pace (km)
-function nsm(w){const [len,dist]=[[1,15],[2,21.1],[3,30]][((Math.floor(w.mon/DAY/7)%3)+3)%3];
- const weekly=runs(28).reduce((a,r)=>a+r.km,0)/4, work=Math.max(4,Math.min(10,weekly*.22))*(w.phase=='taper'?.6:1);
- const sec=(predict()||sec0())*Math.pow(dist/C.km,1.06)/dist;
- return{len,reps:Math.max(2,Math.round(work/len)),sec}}
+function nsm(w){const [min,dist]=[[4,15],[6,21.1],[10,30]][((Math.floor(w.mon/DAY/7)%3)+3)%3];
+ const weekly=runs(28).reduce((a,r)=>a+r.sec,0)/240, work=Math.max(20,Math.min(30,weekly*.22))*(w.phase=='taper'?.6:1);
+ // hasil tes 5K diutamakan; tanpa itu rata-rata dua perkiraan agar tidak terlalu optimis
+ const t5=/^\d{1,2}:\d\d$/.test(C.t5||'')?sec(C.t5):0, est=[fromRuns(),fromVo2()].filter(Boolean);
+ const sec_=t5?t5*Math.pow(dist/5,1.06)/dist:(avg(est)||sec0())*Math.pow(dist/C.km,1.06)/dist;
+ return{min,reps:Math.max(2,Math.round(work/min)),sec:sec_}}
 const sec0=()=>sec(C.target);
 function session(type,w){const goal=sec(C.target),now=predict();
  const t=now?Math.min(now,Math.max(goal,now*.92)):goal, ten=t*Math.pow(10/C.km,1.06)/10, p=x=>hms(ten*x)+'/km';
@@ -92,13 +94,13 @@ function session(type,w){const goal=sec(C.target),now=predict();
  const [km,text]={easy:[e,`${e} km santai, ${ez}. Masih bisa ngobrol.`],
   strides:[e,`${e} km santai ${ez}, tutup dengan 5 × 20 detik cepat tapi rileks.`],
   long:[k(long),`${k(long)} km santai, ${ez}.`],
-  sub:[3+S.len*S.reps,`2 km pemanasan, ${S.reps} × ${S.len} km di ${hms(S.sec-4)}-${hms(S.sec+4)}/km, jeda 60 detik, 1 km pendinginan. Tahan HR, harus terasa masih sanggup 2 rep lagi.`],
+  sub:[Math.round((3+S.reps*S.min*60/S.sec)*2)/2,`2 km pemanasan, ${S.reps} × ${S.min} menit di ${hms(S.sec-4)}-${hms(S.sec+4)}/km, jeda 60 detik, 1 km pendinginan. Tahan HR, harus terasa masih sanggup 2 rep lagi.`],
   race:[C.km,`${C.km} km, target ${hms(goal)} (${hms(goal/C.km)}/km). Jangan start terlalu cepat.`],
   rest:[0,'Tidak lari. Jalan santai atau mobilitas ringan.']}[type];
  const rg=(a,b)=>`${hms(a)}-${hms(b)}/km Pace`, q=x=>rg(ten*(x+.02),ten*(x-.02)), gp=goal/C.km;
  const wu='- 2km Z2 HR', cd='- 1km Z1 HR';
  const steps={easy:`- ${e}km Z2 HR`,strides:`- ${e}km Z2 HR\n\n5x\n- 20s ${q(.92)}\n- 1m Z1 HR`,long:`- ${k(long)}km Z2 HR`,
-  sub:`${wu}\n\n${S.reps}x\n- ${S.len}km ${rg(S.sec+4,S.sec-4)}\n- 60s Z1 HR\n\n${cd}`,
+  sub:`${wu}\n\n${S.reps}x\n- ${S.min}m ${rg(S.sec+4,S.sec-4)}\n- 60s Z1 HR\n\n${cd}`,
   race:`- ${C.km}km ${rg(gp*1.02,gp*.98)}`,rest:''}[type];
  return{type,text,km,steps}}
 function card(x,date,note=''){const z=INT[x.type],h=hr();
@@ -151,11 +153,11 @@ function render(){document.querySelectorAll('nav button').forEach(b=>b.classList
   app.innerHTML=`<section><h2>Sync Garmin</h2>${f('pw','Password aplikasi','password',load('pw',''))}<button id="sync">Sync dari Garmin</button><p>${msg}</p></section>
   <section><h2>Target</h2><label>Jarak</label><select id="km">${[[5,'5K'],[10,'10K'],[21.1,'Half marathon'],[42.2,'Marathon']].map(([v,t])=>`<option value="${v}" ${v==C.km?'selected':''}>${t}</option>`).join('')}</select>
   ${f('target','Target waktu (jam:menit:detik)','text',C.target)}${f('date','Tanggal lomba','date',C.date)}
-  <label>Hari istirahat mingguan</label>${[1,2,3,4,5,6,0].map(d=>`<label class="ck"><input type="checkbox" name="off" value="${d}" ${offDays().includes(d)?'checked':''}> ${['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d]}</label>`).join('')}
+  ${f('t5','Hasil lomba/tes 5K terbaru, menit:detik (opsional)','text',C.t5)}<label>Hari istirahat mingguan</label>${[1,2,3,4,5,6,0].map(d=>`<label class="ck"><input type="checkbox" name="off" value="${d}" ${offDays().includes(d)?'checked':''}> ${['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d]}</label>`).join('')}
   ${f('hrmax','HR maksimum (opsional)','number',C.hrmax)}${f('rhr','RHR (opsional)','number',C.rhr)}<button id="ok">Simpan target</button></section>`;
   $('#sync').onclick=()=>{save('pw',$('#pw').value);sync()};
   $('#ok').onclick=()=>{const v=id=>$('#'+id).value.trim();if(!/^\d{1,2}:\d\d:\d\d$/.test(v('target')))return alert('Format waktu: 00:55:00');
-   C={km:+v('km'),target:v('target'),date:v('date'),off:[...document.querySelectorAll('[name=off]:checked')].map(e=>+e.value),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);save('ov',{});tab='plan';render()}}}
+   C={km:+v('km'),target:v('target'),date:v('date'),off:[...document.querySelectorAll('[name=off]:checked')].map(e=>+e.value),t5:v('t5'),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);save('ov',{});tab='plan';render()}}}
 // Cocokkan jadwal dengan lari Garmin pada tanggal yang sama
 function status(d){const today=iso(new Date()), log=load('log',{});
  // rencana hari lewat dibekukan agar tidak berubah setelah sync
