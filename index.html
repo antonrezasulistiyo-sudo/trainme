@@ -1,0 +1,21 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lintasan</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#b5432c">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14213d;--mut:#5b667a;--trk:#b5432c}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1729;--card:#1a2540;--ink:#eef1f4;--mut:#9aa6bd}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,sans-serif;padding-bottom:80px}
+h1,h2,.big{font-family:'Barlow Condensed',sans-serif;margin:0}
+header{background:repeating-linear-gradient(var(--trk) 0 30px,#fff 30px 32px);color:#fff;padding:calc(20px + env(safe-area-inset-top)) 16px 20px}
+.big{font-size:64px;line-height:1.1}main{max-width:560px;margin:auto;padding:12px}
+section{background:var(--card);border-radius:10px;padding:14px;margin-bottom:10px}
+label{display:block;color:var(--mut);margin-top:8px}
+input,select,button{font:inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--mut);background:var(--card);color:var(--ink)}
+button{background:var(--trk);color:#fff;border:0;font-weight:600;margin-top:10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:6px}
+nav button{margin:0;background:none;color:var(--mut)}nav button.on{background:var(--trk);color:#fff}
+small{color:var(--mut)}details{border-top:1px solid #8884;padding:8px 0}
+</style></head><body><header id="hd"></header><main id="app"></main>
+<nav><button data-t="today">Hari ini</button><button data-t="plan">Rencana</button><button data-t="data">Data & target</button></nav>
+<script src="app.js"></script></body></html>
