@@ -9,10 +9,14 @@ const hms=s=>{s=Math.round(s);const h=s/3600|0,m=s%3600/60|0;return(h?h+':'+Stri
 const runs=(n)=>(G?.runs||[]).filter(r=>Date.now()-new Date(r.date)<n*DAY);
 
 // Kemampuan sekarang: rumus Riegel dari lari terbaik 90 hari
-function predict(){const p=runs(90).filter(r=>r.km>=3).map(r=>r.sec*Math.pow(C.km/r.km,1.06));return p.length?Math.min(...p):null}
+// Waktu dari VO2max Garmin (persamaan Daniels-Gilbert), dicari dengan bagi dua
+function fromVo2(){const v=G?.vo2;if(!v)return null;let a=8,b=600;
+ for(let i=0;i<40;i++){const t=(a+b)/2,s=C.km*1000/t,need=-4.6+.182258*s+.000104*s*s,pct=.8+.1894393*Math.exp(-.012778*t)+.2989558*Math.exp(-.1932605*t);need>v*pct?a=t:b=t}return a*60}
+function predict(){const x=[fromRuns(),fromVo2()].filter(Boolean);return x.length?Math.min(...x):null}
+function fromRuns(){const p=runs(90).filter(r=>r.km>=3).map(r=>r.sec*Math.pow(C.km/r.km,1.06));return p.length?Math.min(...p):null}
 function hr(){const z=(G?.zones||[]).find(x=>x.sport=='RUNNING')||(G?.zones||[])[0]||{};
- const seen=Math.max(0,...(G?.runs||[]).map(r=>r.maxHr||0)),age=+C.age||0;
- const max=+C.hrmax||z.maxHeartRateUsed||(seen>=160?seen:0)||(age?Math.round(208-.7*age):0);
+ const seen=Math.max(0,...(G?.runs||[]).map(r=>r.maxHr||0));
+ const max=+C.hrmax||z.maxHeartRateUsed||(seen>=160?seen:0);
  const rest=+C.rhr||Math.round(avg((G?.days||[]).map(d=>d.rhr).filter(Boolean)))||z.restingHeartRateUsed||60;
  return max?{max,rest,guess:!(+C.rhr||z.restingHeartRateUsed||(G?.days||[]).some(d=>d.rhr))}:null}
 const bpm=p=>{const h=hr();return Math.round(h.rest+(h.max-h.rest)*p)};
@@ -55,15 +59,17 @@ function info(i){const mon=addD(monday(),i*7),[len]=DIST[C.km];if(!C.date)return
  return{mon,i,left,phase:left<0?'done':left>=len?'base':left<2?'taper':'build'}}
 const total=()=>C.date?Math.max(1,Math.min(40,Math.floor((noon(C.date)-monday())/DAY/7)+1)):4;
 function session(type,w){const goal=sec(C.target),now=predict();
- const t=Math.max(goal,now?now*.92:goal), ten=t*Math.pow(10/C.km,1.06)/10, p=x=>hms(ten*x)+'/km';
+ const t=now?Math.min(now,Math.max(goal,now*.92)):goal, ten=t*Math.pow(10/C.km,1.06)/10, p=x=>hms(ten*x)+'/km';
+ const past=runs(60).map(r=>r.sec/r.km).sort((a,b)=>a-b), usual=past[past.length>>1];
+ const ez=hms(Math.max(ten*1.15,Math.min(ten*1.3,usual||ten*1.3)))+'/km';
  const L=Math.max(3,...runs(30).map(r=>r.km)), peak=DIST[C.km][1];
  let long=Math.min(Math.max(peak,L),L*1.05**w.i*(w.phase=='base'?1:1.05));
  if(w.i%4==3)long*=.8; if(w.phase=='base')long=Math.min(long,Math.max(L,peak*.7));
  if(w.phase=='taper')long*=w.left?.7:.5;
  const k=x=>Math.max(2,Math.floor(x*2)/2), e=k(long*.65);
- const [km,text]={easy:[e,`${e} km santai, ${p(1.3)}. Masih bisa ngobrol.`],
-  strides:[e,`${e} km santai ${p(1.3)}, tutup dengan 5 × 20 detik cepat tapi rileks.`],
-  long:[k(long),`${k(long)} km santai, ${p(1.28)}.`],
+ const [km,text]={easy:[e,`${e} km santai, ${ez}. Masih bisa ngobrol.`],
+  strides:[e,`${e} km santai ${ez}, tutup dengan 5 × 20 detik cepat tapi rileks.`],
+  long:[k(long),`${k(long)} km santai, ${ez}.`],
   tempo:[3+k(e*.5),`2 km pemanasan, ${k(e*.5)} km di ${p(1.05)}, 1 km pendinginan.`],
   interval:[null,`2 km pemanasan, ${Math.max(3,Math.min(8,Math.round(e*.6)))} × 800 m di ${p(.96)}, jog 2 menit, 1 km pendinginan.`],
   race:[C.km,`${C.km} km, target ${hms(goal)} (${hms(goal/C.km)}/km). Jangan start terlalu cepat.`],
@@ -71,7 +77,7 @@ function session(type,w){const goal=sec(C.target),now=predict();
  return{type,text,km}}
 function card(x,date,note=''){const z=INT[x.type],h=hr();
  const meter=z?`<div class="z">${[1,2,3,4,5].map(n=>`<i class="${n==z[2]?'z'+n:''}"></i>`).join('')}</div>
- <p class="hr">Zona ${z[2]} · ${h?`${bpm(z[0])}–${bpm(z[1])} bpm`:'isi umur di tab Data untuk HR'}</p>`:'';
+ <p class="hr">Zona ${z[2]} · ${h?`${bpm(z[0])}–${bpm(z[1])} bpm`:'HR maks belum terbaca, Sync ulang'}</p>`:'';
  return`<article class="s ${x.type}"><time>${tgl(date)}</time><h3>${TYPES[x.type]}</h3><p>${x.text}</p>${meter}${note}</article>`}
 function week(i){const w=info(i),days=C.days,out=[];
  for(let n=0;n<7;n++){const date=addD(w.mon,n),key=iso(date);let t=SLOTS[days][date.getDay()]||'rest';
@@ -90,21 +96,22 @@ function render(){document.querySelectorAll('nav button').forEach(b=>b.classList
   app.innerHTML=`<div id="w"></div><section><p>${r.why.join('. ')}${rec!=o.x.type?`. Jadwal asli: ${TYPES[o.x.type]}.`:''}</p><label>Ganti latihan</label><select id="pick">${Object.entries(TYPES).filter(([k])=>k!='race').map(([k,v])=>`<option value="${k}" ${k==rec?'selected':''}>${v}</option>`).join('')}</select></section>`+loadCard();
   show(rec);$('#pick').onchange=e=>show(e.target.value)}
  if(tab=='plan'){let html=`<section><h2>${C.km} km, target ${hms(sec(C.target))}</h2><p>${now?`Perkiraan sekarang ${hms(now)}.`:'Belum ada data untuk perkiraan.'}${now&&sec(C.target)<now*.92?' Target terlalu agresif, pace latihan dibatasi.':''}</p>
-  ${h?`<p>HR maks ${h.max}, RHR ${h.rest}${h.guess?' (asumsi, isi di tab Data)':''}</p>${[1,2,3,4,5].map(n=>`<span class="chip z${n}">Z${n} ${bpm(.4+n*.1)}–${bpm(.5+n*.1)}</span>`).join('')}`:'<p>Isi umur atau HR maks di tab Data untuk melihat zona.</p>'}</section>`;
+  <p>VO2max Garmin: ${G?.vo2?Math.round(G.vo2*10)/10:'tidak terbaca'}. Lari 90 hari: ${runs(90).length}.</p>
+  ${h?`<p>HR maks ${h.max}, RHR ${h.rest}${h.guess?' (asumsi, isi di tab Data)':''}</p>${[1,2,3,4,5].map(n=>`<span class="chip z${n}">Z${n} ${bpm(.4+n*.1)}–${bpm(.5+n*.1)}</span>`).join('')}`:'<p>HR maks belum terbaca dari Garmin. Sync ulang, atau isi manual di tab Data.</p>'}</section>`;
   for(let i=0;i<total();i++){const {w,out}=week(i);html+=`<details ${i?'':'open'}><summary>${PHASE[w.phase]}: ${tgl(w.mon)} – ${tgl(addD(w.mon,6))}</summary>${out.filter(d=>d.x.type!='rest').map(d=>card(d.x,d.date)).join('')}</details>`}
   app.innerHTML=html+`<section><h2>Dasar penyusunan</h2><ul>
   <li>Mayoritas lari intensitas ringan (Seiler, 2010).</li><li>Zona HR metode cadangan detak jantung (Karvonen, 1957).</li>
-  <li>HR maks dari umur: 208 − 0,7 × umur, hanya cadangan (Tanaka dkk., 2001).</li><li>Satu lari tidak melonjak lebih dari 10% dari lari terjauh 30 hari (Frandsen dkk., BJSM 2025).</li>
+  <li>Perkiraan waktu dari VO2max: persamaan Daniels–Gilbert.</li><li>Satu lari tidak melonjak lebih dari 10% dari lari terjauh 30 hari (Frandsen dkk., BJSM 2025).</li>
   <li>Taper mengurangi volume sekitar 2 minggu (Bosquet dkk., 2007).</li><li>Konversi waktu antar jarak: rumus Riegel.</li></ul><p>Angka km, pace, dan jumlah repetisi adalah turunan aplikasi ini, bukan resep dari studi tersebut.</p></section>`}
  if(tab=='data'){const f=(id,l,t,v)=>`<label>${l}</label><input id="${id}" type="${t}" value="${v??''}">`;
   app.innerHTML=`<section><h2>Sync Garmin</h2>${f('pw','Password aplikasi','password',load('pw',''))}<button id="sync">Sync dari Garmin</button><p>${msg}</p></section>
   <section><h2>Target</h2><label>Jarak</label><select id="km">${[[5,'5K'],[10,'10K'],[21.1,'Half marathon'],[42.2,'Marathon']].map(([v,t])=>`<option value="${v}" ${v==C.km?'selected':''}>${t}</option>`).join('')}</select>
   ${f('target','Target waktu (jam:menit:detik)','text',C.target)}${f('date','Tanggal lomba','date',C.date)}
   <label>Hari lari per minggu</label><select id="days">${[3,4,5].map(v=>`<option ${v==C.days?'selected':''}>${v}</option>`).join('')}</select>
-  ${f('age','Umur','number',C.age)}${f('hrmax','HR maksimum (opsional)','number',C.hrmax)}${f('rhr','RHR (opsional)','number',C.rhr)}<button id="ok">Simpan target</button></section>`;
+  ${f('hrmax','HR maksimum (opsional)','number',C.hrmax)}${f('rhr','RHR (opsional)','number',C.rhr)}<button id="ok">Simpan target</button></section>`;
   $('#sync').onclick=()=>{save('pw',$('#pw').value);sync()};
   $('#ok').onclick=()=>{const v=id=>$('#'+id).value.trim();if(!/^\d{1,2}:\d\d:\d\d$/.test(v('target')))return alert('Format waktu: 00:55:00');
-   C={km:+v('km'),target:v('target'),date:v('date'),days:+v('days'),age:v('age'),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);tab='plan';render()}}}
+   C={km:+v('km'),target:v('target'),date:v('date'),days:+v('days'),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);tab='plan';render()}}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
 async function sync(){const pw=load('pw','');if(!pw)return;
  try{msg='Menyinkronkan...';if(tab=='data')render();
