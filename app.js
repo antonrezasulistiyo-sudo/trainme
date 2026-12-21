@@ -48,8 +48,8 @@ function ready(){const d=[...(G?.days||[])].sort((a,b)=>a.date.localeCompare(b.d
  return{score:Math.max(0,s),why:why.length?why:['Semua indikator normal']}}
 
 const SLOTS={3:{2:'interval',4:'tempo',0:'long'},4:{2:'interval',4:'easy',6:'tempo',0:'long'},5:{1:'easy',2:'interval',4:'easy',5:'tempo',0:'long'}};
-const TYPES={easy:'Easy run',strides:'Easy + strides',long:'Long run',tempo:'Tempo',interval:'Interval',race:'Hari lomba',rest:'Istirahat'};
-const INT={easy:[.6,.7,2],strides:[.6,.7,2],long:[.6,.7,2],tempo:[.8,.88,4],interval:[.9,.95,5],race:[.8,.9,4]};
+const TYPES={easy:'Easy run',strides:'Easy + strides',long:'Long run',sub:'Sub-threshold (Norwegian Singles)',race:'Hari lomba',rest:'Istirahat'};
+const INT={easy:[.6,.7,2],strides:[.6,.7,2],long:[.6,.7,2],sub:[.8,.87,3],race:[.8,.9,4]};
 const DIST={5:[8,12],10:[10,16],21.1:[12,20],42.2:[16,32]}; // [minggu blok, long run puncak km]
 const noon=s=>new Date(s+'T12:00:00'), addD=(d,n)=>new Date(+d+n*DAY);
 const tgl=d=>d.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short'});
@@ -72,8 +72,14 @@ function easyPace(){const h=hr(), all=runs(90).filter(r=>r.km>=3), withHr=h?all.
 const offDays=()=>C.off||[0,1,2,3,4,5,6].filter(d=>!SLOTS[C.days||4][d]);
 function slots(){const run=[1,2,3,4,5,6,0].filter(d=>!offDays().includes(d)),o={};
  run.forEach(d=>o[d]='easy');const n=run.length;
- if(n)o[run[n-1]]='long';if(n>2)o[run[0]]='interval';if(n>3)o[run[2]]='tempo';else if(n==3)o[run[1]]='tempo';return o}
+ if(n)o[run[n-1]]='long';if(n>1)o[run[n>2?1:0]]='sub';return o}
 function setType(key,t){const o=load('ov',{});o[key]=t;save('ov',o)}
+// Sesi sub-threshold bergilir: rep, jarak patokan pace (km)
+function nsm(w){const [len,dist]=[[1,15],[2,21.1],[3,30]][((Math.floor(w.mon/DAY/7)%3)+3)%3];
+ const weekly=runs(28).reduce((a,r)=>a+r.km,0)/4, work=Math.max(4,Math.min(10,weekly*.22))*(w.phase=='taper'?.6:1);
+ const sec=(predict()||sec0())*Math.pow(dist/C.km,1.06)/dist;
+ return{len,reps:Math.max(2,Math.round(work/len)),sec}}
+const sec0=()=>sec(C.target);
 function session(type,w){const goal=sec(C.target),now=predict();
  const t=now?Math.min(now,Math.max(goal,now*.92)):goal, ten=t*Math.pow(10/C.km,1.06)/10, p=x=>hms(ten*x)+'/km';
  const E=easyPace(), ez=`${hms(E.sec-10)}-${hms(E.sec+10)}/km`;
@@ -82,29 +88,28 @@ function session(type,w){const goal=sec(C.target),now=predict();
  if(w.i%4==3)long*=.8; if(w.phase=='base')long=Math.min(long,Math.max(L,peak*.7));
  if(w.phase=='taper')long*=w.left?.7:.5;
  const k=x=>Math.max(2,Math.floor(x*2)/2), e=k(long*.65);
+ const S=nsm(w);
  const [km,text]={easy:[e,`${e} km santai, ${ez}. Masih bisa ngobrol.`],
   strides:[e,`${e} km santai ${ez}, tutup dengan 5 × 20 detik cepat tapi rileks.`],
   long:[k(long),`${k(long)} km santai, ${ez}.`],
-  tempo:[3+k(e*.5),`2 km pemanasan, ${k(e*.5)} km di ${p(1.05)}, 1 km pendinginan.`],
-  interval:[null,`2 km pemanasan, ${Math.max(3,Math.min(8,Math.round(e*.6)))} × 800 m di ${p(.96)}, jog 2 menit, 1 km pendinginan.`],
+  sub:[3+S.len*S.reps,`2 km pemanasan, ${S.reps} × ${S.len} km di ${hms(S.sec-4)}-${hms(S.sec+4)}/km, jeda 60 detik, 1 km pendinginan. Tahan HR, harus terasa masih sanggup 2 rep lagi.`],
   race:[C.km,`${C.km} km, target ${hms(goal)} (${hms(goal/C.km)}/km). Jangan start terlalu cepat.`],
   rest:[0,'Tidak lari. Jalan santai atau mobilitas ringan.']}[type];
  const rg=(a,b)=>`${hms(a)}-${hms(b)}/km Pace`, q=x=>rg(ten*(x+.02),ten*(x-.02)), gp=goal/C.km;
  const wu='- 2km Z2 HR', cd='- 1km Z1 HR';
  const steps={easy:`- ${e}km Z2 HR`,strides:`- ${e}km Z2 HR\n\n5x\n- 20s ${q(.92)}\n- 1m Z1 HR`,long:`- ${k(long)}km Z2 HR`,
-  tempo:`${wu}\n- ${k(e*.5)}km ${q(1.05)}\n${cd}`,
-  interval:`${wu}\n\n${Math.max(3,Math.min(8,Math.round(e*.6)))}x\n- 0.8km ${q(.96)}\n- 2m Z1 HR\n\n${cd}`,
+  sub:`${wu}\n\n${S.reps}x\n- ${S.len}km ${rg(S.sec+4,S.sec-4)}\n- 60s Z1 HR\n\n${cd}`,
   race:`- ${C.km}km ${rg(gp*1.02,gp*.98)}`,rest:''}[type];
  return{type,text,km,steps}}
 function card(x,date,note=''){const z=INT[x.type],h=hr();
  const meter=z?`<div class="z">${[1,2,3,4,5].map(n=>`<i class="${n==z[2]?'z'+n:''}"></i>`).join('')}</div>
- <p class="hr">Zona ${z[2]} · ${h?`${bpm(z[0])}–${bpm(z[1])} bpm`:'HR maks belum terbaca, Sync ulang'}</p>`:'';
+ <p class="hr">Zona ${z[2]} · ${h?x.type=='sub'?`${Math.round(h.max*z[0])}–${Math.round(h.max*z[1])} bpm (maks)`:`${bpm(z[0])}–${bpm(z[1])} bpm`:'HR maks belum terbaca, Sync ulang'}</p>`:'';
  return`<article class="s ${x.type}"><time>${tgl(date)}</time><h3>${TYPES[x.type]}</h3><p>${x.text}</p>${meter}${note}</article>`}
 function week(i){const w=info(i),days=C.days,out=[];
  for(let n=0;n<7;n++){const date=addD(w.mon,n),key=iso(date);let t=slots()[date.getDay()]||'rest';
-  if(w.phase=='base')t={interval:'strides',tempo:'easy'}[t]||t;
-  if(C.date){if(key==C.date)t='race';else if(key>C.date)continue;else if(noon(C.date)-date<=1.5*DAY)t='rest'}
+    if(C.date){if(key==C.date)t='race';else if(key>C.date)continue;else if(noon(C.date)-date<=1.5*DAY)t='rest'}
   const ov=load('ov',{})[key]; if(ov&&key!=C.date)t=ov;
+  if(!TYPES[t])t='sub';
   out.push({date,key,x:session(t,w)})}
  return{w,out}}
 const PHASE={base:'Jaga kebugaran',build:'Training block',taper:'Taper',done:'Selesai'};
@@ -136,7 +141,7 @@ function render(){document.querySelectorAll('nav button').forEach(b=>b.classList
   ${h?`<p>HR maks ${h.max}, RHR ${h.rest}${h.guess?' (asumsi, isi di tab Data)':''}</p>${[1,2,3,4,5].map(n=>`<span class="chip z${n}">Z${n} ${bpm(.4+n*.1)}–${bpm(.5+n*.1)}</span>`).join('')}`:'<p>HR maks belum terbaca dari Garmin. Sync ulang, atau isi manual di tab Data.</p>'}</section>`;
   for(let i=0;i<total();i++){const {w,out}=week(i);html+=`<details data-i="${i}" ${opened.has(i)?'open':''}><summary>${PHASE[w.phase]}: ${tgl(w.mon)} – ${tgl(addD(w.mon,6))}</summary>${out.map(d=>card(d.x,d.date,(i?'':status(d))+(d.x.type=='race'||d.key<iso(new Date())?'':menu(d)))).join('')}</details>`}
   app.innerHTML=`<section><button id="send">Kirim 14 hari ke Intervals.icu</button><p id="sent"></p></section>`+html+`<section><h2>Dasar penyusunan</h2><ul>
-  <li>Mayoritas lari intensitas ringan (Seiler, 2010).</li><li>Zona HR metode cadangan detak jantung (Karvonen, 1957).</li>
+  <li>Mayoritas lari intensitas ringan (Seiler, 2010).</li><li>Sesi cepat: Norwegian Singles (sirpoc / J. Copeland), diringkas jadi 1 kali seminggu.</li><li>Zona HR metode cadangan detak jantung (Karvonen, 1957).</li>
   <li>Perkiraan waktu dari VO2max: persamaan Daniels–Gilbert.</li><li>Satu lari tidak melonjak lebih dari 10% dari lari terjauh 30 hari (Frandsen dkk., BJSM 2025).</li>
   <li>Taper mengurangi volume sekitar 2 minggu (Bosquet dkk., 2007).</li><li>Konversi waktu antar jarak: rumus Riegel.</li></ul><p>Angka km, pace, dan jumlah repetisi adalah turunan aplikasi ini, bukan resep dari studi tersebut.</p></section>`;
   $('#send').onclick=send;
