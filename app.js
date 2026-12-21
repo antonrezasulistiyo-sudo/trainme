@@ -10,10 +10,12 @@ const runs=(n)=>(G?.runs||[]).filter(r=>Date.now()-new Date(r.date)<n*DAY);
 
 // Kemampuan sekarang: rumus Riegel dari lari terbaik 90 hari
 function predict(){const p=runs(90).filter(r=>r.km>=3).map(r=>r.sec*Math.pow(C.km/r.km,1.06));return p.length?Math.min(...p):null}
-function hr(){const max=+C.hrmax||Math.max(0,...(G?.runs||[]).map(r=>r.maxHr||0))||null;
- const rest=avg((G?.days||[]).map(d=>d.rhr).filter(Boolean));return max&&rest?{max,rest}:null}
-const zone=(a,b)=>{const h=hr();if(!h)return'HR belum tersedia';const f=p=>Math.round(h.rest+(h.max-h.rest)*p);return`HR ${f(a)}–${f(b)} bpm`};
-
+function hr(){const z=(G?.zones||[]).find(x=>x.sport=='RUNNING')||(G?.zones||[])[0]||{};
+ const seen=Math.max(0,...(G?.runs||[]).map(r=>r.maxHr||0)),age=+C.age||0;
+ const max=+C.hrmax||z.maxHeartRateUsed||(seen>=160?seen:0)||(age?Math.round(208-.7*age):0);
+ const rest=+C.rhr||Math.round(avg((G?.days||[]).map(d=>d.rhr).filter(Boolean)))||z.restingHeartRateUsed||60;
+ return max?{max,rest,guess:!(+C.rhr||z.restingHeartRateUsed||(G?.days||[]).some(d=>d.rhr))}:null}
+const bpm=p=>{const h=hr();return Math.round(h.rest+(h.max-h.rest)*p)};
 // Beban latihan (TRIMP Banister): durasi dibobot intensitas HR
 function trimp(r){const h=hr(),m=r.sec/60;if(!h||!r.avgHr)return m*1.4;
  const x=Math.max(0,Math.min(1,(r.avgHr-h.rest)/(h.max-h.rest)));return m*x*.64*Math.exp(1.92*x)}
@@ -26,7 +28,7 @@ function loadStat(){const acute=between(0,7),chronic=between(0,28)/4;
 function loadCard(){const l=loadStat(),w=[7,6,5,4,3,2,1,0].map(i=>between(i*7,i*7+7)),top=Math.max(1,...w);
  return`<section><h2>Beban latihan</h2><p><b>${l.status}</b><br>7 hari: ${Math.round(l.acute)}. Rata-rata mingguan 28 hari: ${Math.round(l.chronic)}.${l.ratio?` Rasio ${l.ratio.toFixed(2)}.`:''}</p>
  ${l.chronic?`<p>Batas aman minggu berjalan sekitar ${Math.round(l.chronic*1.3)}, sisa ${Math.max(0,Math.round(l.chronic*1.3-l.acute))}.</p>`:''}
- <div style="display:flex;gap:4px;height:80px;align-items:flex-end">${w.map(v=>`<div title="${Math.round(v)}" style="flex:1;background:var(--trk);height:${v/top*100}%"></div>`).join('')}</div><small>8 minggu terakhir, kanan = 7 hari ini</small></section>`}
+ <div style="display:flex;gap:4px;height:80px;align-items:flex-end">${w.map(v=>`<div title="${Math.round(v)}" style="flex:1;background:var(--cy);height:${v/top*100}%"></div>`).join('')}</div><small>8 minggu terakhir, kanan = 7 hari ini</small></section>`}
 
 // Kesiapan: tidur, RHR, HRV, lonjakan beban
 function ready(){const d=[...(G?.days||[])].sort((a,b)=>a.date.localeCompare(b.date));const t=d.at(-1);
@@ -41,43 +43,68 @@ function ready(){const d=[...(G?.days||[])].sort((a,b)=>a.date.localeCompare(b.d
  if(!seen)return{score:null,why:['Data tidur, RHR, dan HRV kosong.']};
  return{score:Math.max(0,s),why:why.length?why:['Semua indikator normal']}}
 
-const TYPES={easy:'Easy run',long:'Long run',tempo:'Tempo',interval:'Interval',rest:'Istirahat'};
-function session(type,week=1,f=1){const now=predict(),goal=sec(C.target)/C.km;
- // pace latihan dimulai dari kemampuan sekarang, maksimal 8% lebih cepat
- const cur=now?now/C.km:goal*1.08, race=Math.max(goal,cur*.92), p=x=>hms(race*x)+'/km';
- const base=Math.max(3,Math.min(12,runs(28).reduce((a,r)=>a+r.km,0)/4/C.days||4));
- const g=(1+.07*(week-1))*(week%4==0?.75:1)*f, km=x=>Math.round(x*g*2)/2;
- return{easy:`${km(base)} km santai, ${zone(.6,.7)}, sekitar ${p(1.28)}`,
- long:`${km(base*1.5)} km, ${zone(.6,.75)}, sekitar ${p(1.3)}`,
- tempo:`2 km pemanasan, ${km(base*.6)} km di ${p(1.06)} (${zone(.8,.88)}), 1 km pendinginan`,
- interval:`2 km pemanasan, ${Math.max(3,Math.round(5*g))} × 800 m di ${p(.96)}, jeda jog 2 menit, 1 km pendinginan`,
- rest:'Tidak lari. Jalan santai atau mobilitas ringan.'}[type]}
 const SLOTS={3:{2:'interval',4:'tempo',0:'long'},4:{2:'interval',4:'easy',6:'tempo',0:'long'},5:{1:'easy',2:'interval',4:'easy',5:'tempo',0:'long'}};
-
+const TYPES={easy:'Easy run',strides:'Easy + strides',long:'Long run',tempo:'Tempo',interval:'Interval',race:'Hari lomba',rest:'Istirahat'};
+const INT={easy:[.6,.7,2],strides:[.6,.7,2],long:[.6,.7,2],tempo:[.8,.88,4],interval:[.9,.95,5],race:[.8,.9,4]};
+const DIST={5:[8,12],10:[10,16],21.1:[12,20],42.2:[16,32]}; // [minggu blok, long run puncak km]
+const noon=s=>new Date(s+'T12:00:00'), addD=(d,n)=>new Date(+d+n*DAY);
+const tgl=d=>d.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short'});
+const monday=()=>{const d=noon(iso(new Date()));return addD(d,-((d.getDay()+6)%7))};
+function info(i){const mon=addD(monday(),i*7),[len]=DIST[C.km];if(!C.date)return{mon,phase:'base',i};
+ const race=noon(C.date),left=Math.floor((race-mon)/DAY/7);
+ return{mon,i,left,phase:left<0?'done':left>=len?'base':left<2?'taper':'build'}}
+const total=()=>C.date?Math.max(1,Math.min(40,Math.floor((noon(C.date)-monday())/DAY/7)+1)):4;
+function session(type,w){const goal=sec(C.target),now=predict();
+ const t=Math.max(goal,now?now*.92:goal), ten=t*Math.pow(10/C.km,1.06)/10, p=x=>hms(ten*x)+'/km';
+ const L=Math.max(3,...runs(30).map(r=>r.km)), peak=DIST[C.km][1];
+ let long=Math.min(Math.max(peak,L),L*1.05**w.i*(w.phase=='base'?1:1.05));
+ if(w.i%4==3)long*=.8; if(w.phase=='base')long=Math.min(long,Math.max(L,peak*.7));
+ if(w.phase=='taper')long*=w.left?.7:.5;
+ const k=x=>Math.max(2,Math.floor(x*2)/2), e=k(long*.65);
+ const [km,text]={easy:[e,`${e} km santai, ${p(1.3)}. Masih bisa ngobrol.`],
+  strides:[e,`${e} km santai ${p(1.3)}, tutup dengan 5 × 20 detik cepat tapi rileks.`],
+  long:[k(long),`${k(long)} km santai, ${p(1.28)}.`],
+  tempo:[3+k(e*.5),`2 km pemanasan, ${k(e*.5)} km di ${p(1.05)}, 1 km pendinginan.`],
+  interval:[null,`2 km pemanasan, ${Math.max(3,Math.min(8,Math.round(e*.6)))} × 800 m di ${p(.96)}, jog 2 menit, 1 km pendinginan.`],
+  race:[C.km,`${C.km} km, target ${hms(goal)} (${hms(goal/C.km)}/km). Jangan start terlalu cepat.`],
+  rest:[0,'Tidak lari. Jalan santai atau mobilitas ringan.']}[type];
+ return{type,text,km}}
+function card(x,date,note=''){const z=INT[x.type],h=hr();
+ const meter=z?`<div class="z">${[1,2,3,4,5].map(n=>`<i class="${n==z[2]?'z'+n:''}"></i>`).join('')}</div>
+ <p class="hr">Zona ${z[2]} · ${h?`${bpm(z[0])}–${bpm(z[1])} bpm`:'isi umur di tab Data untuk HR'}</p>`:'';
+ return`<article class="s ${x.type}"><time>${tgl(date)}</time><h3>${TYPES[x.type]}</h3><p>${x.text}</p>${meter}${note}</article>`}
+function week(i){const w=info(i),days=C.days,out=[];
+ for(let n=0;n<7;n++){const date=addD(w.mon,n),key=iso(date);let t=SLOTS[days][date.getDay()]||'rest';
+  if(w.phase=='base')t={interval:'strides',tempo:'easy'}[t]||t;
+  if(C.date){if(key==C.date)t='race';else if(key>C.date)continue;else if(noon(C.date)-date<=1.5*DAY)t='rest'}
+  out.push({date,key,x:session(t,w)})}
+ return{w,out}}
+const PHASE={base:'Jaga kebugaran',build:'Training block',taper:'Taper',done:'Selesai'};
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
- const r=ready(),now=predict(),goal=sec(C.target);
- $('#hd').innerHTML=`<div class="big">${r.score??'--'}</div><h2>Kesiapan hari ini${G?.demo?' (data contoh)':''}</h2>`;
+ const r=ready(),h=hr(),now=predict(),left=C.date?Math.ceil((noon(C.date)-noon(iso(new Date())))/DAY):null;
+ $('#hd').innerHTML=`<div class="ring" style="--v:${r.score||0}"><b>${r.score??'--'}</b></div><div><h1>Kesiapan</h1><p>${left>=0&&left!==null?`${left} hari menuju lomba`:'Tanggal lomba belum diisi'}${G?.demo?' (data contoh)':''}</p></div>`;
  const app=$('#app');
- if(tab=='today'){const plan=SLOTS[C.days][new Date().getDay()]||'rest';let rec=plan,f=1;
-  if(r.score!==null){if(r.score<45)rec='rest';else if(r.score<70&&plan!='rest'){rec='easy';f=.8}}
-  app.innerHTML=`<section><h1>${TYPES[rec]}</h1><p id="w">${session(rec,weekNow(),f)}</p><small>${r.why.join('. ')}${rec!=plan?`. Jadwal asli: ${TYPES[plan]}.`:''}</small>
-  <label>Pilih latihan sendiri</label><select id="pick">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${k==rec?'selected':''}>${v}</option>`).join('')}</select></section>`+loadCard();
-  $('#pick').onchange=e=>{$('#w').textContent=session(e.target.value,weekNow(),f);$('h1').textContent=TYPES[e.target.value]}}
- if(tab=='plan'){const n=weeks();let h=`<section><h2>Target ${C.km} km dalam ${hms(goal)}</h2><p>${now?`Perkiraan kemampuan sekarang ${hms(now)}.`:'Belum ada lari minimal 3 km untuk perkiraan.'} ${now&&goal<now*.92?'Target ini terlalu agresif untuk satu blok, jadi pace latihan dibatasi.':''}</p>`;
-  for(let w=1;w<=n;w++){const taper=w==n&&n>2;h+=`<details ${w==weekNow()?'open':''}><summary>Minggu ${w}${taper?' (taper)':''}</summary>${Object.entries(SLOTS[C.days]).sort((a,b)=>(a[0]||7)-(b[0]||7)).map(([d,t])=>`<p><b>${['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][d]}: ${TYPES[t]}</b><br>${session(t,Math.min(w,8),taper?.5:1)}</p>`).join('')}</details>`}
-  app.innerHTML=h+'</section>'}
- if(tab=='data'){app.innerHTML=`<section><h2>Sync otomatis</h2><label>Password aplikasi</label><input type="password" id="pw" value="${load('pw','')}"><button id="sync">Sync dari Garmin</button><small>${msg}</small></section><section><h2>Atau impor file</h2><label>Pilih file garmin.json hasil sync</label><input type="file" id="file" accept=".json"><button id="demo">Coba dengan data contoh</button></section>
+ if(tab=='today'){const {w,out}=week(0),today=iso(new Date()),o=out.find(d=>d.key==today)||{date:new Date(),x:session('rest',w)};
+  let rec=o.x.type;if(r.score!==null&&rec!='race'){if(r.score<45)rec='rest';else if(r.score<70&&rec!='rest')rec='easy'}
+  const show=t=>{$('#w').innerHTML=card(session(t,w),o.date)};
+  app.innerHTML=`<div id="w"></div><section><p>${r.why.join('. ')}${rec!=o.x.type?`. Jadwal asli: ${TYPES[o.x.type]}.`:''}</p><label>Ganti latihan</label><select id="pick">${Object.entries(TYPES).filter(([k])=>k!='race').map(([k,v])=>`<option value="${k}" ${k==rec?'selected':''}>${v}</option>`).join('')}</select></section>`+loadCard();
+  show(rec);$('#pick').onchange=e=>show(e.target.value)}
+ if(tab=='plan'){let html=`<section><h2>${C.km} km, target ${hms(sec(C.target))}</h2><p>${now?`Perkiraan sekarang ${hms(now)}.`:'Belum ada data untuk perkiraan.'}${now&&sec(C.target)<now*.92?' Target terlalu agresif, pace latihan dibatasi.':''}</p>
+  ${h?`<p>HR maks ${h.max}, RHR ${h.rest}${h.guess?' (asumsi, isi di tab Data)':''}</p>${[1,2,3,4,5].map(n=>`<span class="chip z${n}">Z${n} ${bpm(.4+n*.1)}–${bpm(.5+n*.1)}</span>`).join('')}`:'<p>Isi umur atau HR maks di tab Data untuk melihat zona.</p>'}</section>`;
+  for(let i=0;i<total();i++){const {w,out}=week(i);html+=`<details ${i?'':'open'}><summary>${PHASE[w.phase]}: ${tgl(w.mon)} – ${tgl(addD(w.mon,6))}</summary>${out.filter(d=>d.x.type!='rest').map(d=>card(d.x,d.date)).join('')}</details>`}
+  app.innerHTML=html+`<section><h2>Dasar penyusunan</h2><ul>
+  <li>Mayoritas lari intensitas ringan (Seiler, 2010).</li><li>Zona HR metode cadangan detak jantung (Karvonen, 1957).</li>
+  <li>HR maks dari umur: 208 − 0,7 × umur, hanya cadangan (Tanaka dkk., 2001).</li><li>Satu lari tidak melonjak lebih dari 10% dari lari terjauh 30 hari (Frandsen dkk., BJSM 2025).</li>
+  <li>Taper mengurangi volume sekitar 2 minggu (Bosquet dkk., 2007).</li><li>Konversi waktu antar jarak: rumus Riegel.</li></ul><p>Angka km, pace, dan jumlah repetisi adalah turunan aplikasi ini, bukan resep dari studi tersebut.</p></section>`}
+ if(tab=='data'){const f=(id,l,t,v)=>`<label>${l}</label><input id="${id}" type="${t}" value="${v??''}">`;
+  app.innerHTML=`<section><h2>Sync Garmin</h2>${f('pw','Password aplikasi','password',load('pw',''))}<button id="sync">Sync dari Garmin</button><p>${msg}</p></section>
   <section><h2>Target</h2><label>Jarak</label><select id="km">${[[5,'5K'],[10,'10K'],[21.1,'Half marathon'],[42.2,'Marathon']].map(([v,t])=>`<option value="${v}" ${v==C.km?'selected':''}>${t}</option>`).join('')}</select>
-  <label>Target waktu (jam:menit:detik)</label><input id="target" value="${C.target}"><label>Tanggal lomba</label><input id="date" type="date" value="${C.date}">
+  ${f('target','Target waktu (jam:menit:detik)','text',C.target)}${f('date','Tanggal lomba','date',C.date)}
   <label>Hari lari per minggu</label><select id="days">${[3,4,5].map(v=>`<option ${v==C.days?'selected':''}>${v}</option>`).join('')}</select>
-  <label>HR maksimum (kosongkan untuk ambil dari Garmin)</label><input id="hrmax" type="number" value="${C.hrmax}"><button id="ok">Simpan target</button></section>`;
+  ${f('age','Umur','number',C.age)}${f('hrmax','HR maksimum (opsional)','number',C.hrmax)}${f('rhr','RHR (opsional)','number',C.rhr)}<button id="ok">Simpan target</button></section>`;
   $('#sync').onclick=()=>{save('pw',$('#pw').value);sync()};
-  $('#file').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.runs)||!Array.isArray(j.days))throw 0;G=j;save('garmin',G);tab='today';render()}catch{alert('File bukan garmin.json yang valid')}};
-  $('#demo').onclick=()=>{const ago=n=>iso(new Date(Date.now()-n*DAY));G={demo:true,days:[...Array(28)].map((_,i)=>({date:ago(27-i),rhr:54+i%3,sleepH:6.5+i%3*.5,hrv:50+i%5})),runs:[2,5,7,10,14,18,23].map(n=>({date:ago(n),km:5+n%3,sec:(5+n%3)*370,maxHr:186,avgHr:150}))};tab='today';render()};
-  $('#ok').onclick=()=>{const t=$('#target').value.trim();if(!/^\d{1,2}:\d\d:\d\d$/.test(t))return alert('Format waktu: 00:55:00');
-   C={km:+$('#km').value,target:t,date:$('#date').value,days:+$('#days').value,hrmax:$('#hrmax').value,start:iso(new Date())};save('cfg',C);tab='plan';render()}}}
-function weeks(){const s=C.start?new Date(C.start):new Date();return C.date?Math.max(1,Math.min(24,Math.ceil((new Date(C.date)-s)/DAY/7))):8}
-function weekNow(){return C.start?Math.max(1,Math.min(weeks(),Math.floor((Date.now()-new Date(C.start))/DAY/7)+1)):1}
+  $('#ok').onclick=()=>{const v=id=>$('#'+id).value.trim();if(!/^\d{1,2}:\d\d:\d\d$/.test(v('target')))return alert('Format waktu: 00:55:00');
+   C={km:+v('km'),target:v('target'),date:v('date'),days:+v('days'),age:v('age'),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);tab='plan';render()}}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
 async function sync(){const pw=load('pw','');if(!pw)return;
  try{msg='Menyinkronkan...';if(tab=='data')render();
