@@ -19,6 +19,8 @@ module.exports=async(req,res)=>{
  const sleep=[];
  for(let i=0;i<28;i+=7)sleep.push(...await Promise.all(dates.slice(i,i+7).map(d=>get('/sleep-service/sleep/dailySleep?date='+d))));
  const zones=await get('/biometric-service/heartRateZones/v2');
+ const vm=await get(`/metrics-service/metrics/maxmet/daily/${ago(90)}/${end}`);
+ const vo2=(Array.isArray(vm)?vm:[]).map(v=>v.generic).filter(g=>g?.vo2MaxPreciseValue||g?.vo2MaxValue).sort((a,b)=>String(a.calendarDate).localeCompare(b.calendarDate)).map(g=>g.vo2MaxPreciseValue||g.vo2MaxValue).pop()||null;
  const list=x=>Array.isArray(x)?x:x?.values||x?.dailySummaries||[];
  const days=dates.map((date,i)=>{const s=sleep[i]?.dailySleepDTO||{};
   const u=list(sum).find(x=>x.calendarDate===date)||{}, h=(hrv?.hrvSummaries||[]).find(x=>x.calendarDate===date)||{};
@@ -26,5 +28,5 @@ module.exports=async(req,res)=>{
    sleepH:s.sleepTimeSeconds?Math.round(s.sleepTimeSeconds/360)/10:null,
    sleepScore:s.sleepScores?.overall?.value||null,hrv:h.lastNightAvg||null}}).filter(d=>d.rhr||d.sleepH||d.hrv);
  const runs=list(acts).filter(a=>a.distance).map(a=>({date:a.startTimeLocal.slice(0,10),km:Math.round(a.distance/10)/100,sec:a.duration,maxHr:a.maxHR,avgHr:a.averageHR}));
- res.status(200).json({days,runs,zones:Array.isArray(zones)?zones:[],errors:errors.slice(0,5)});
+ res.status(200).json({days,runs,vo2,zones:Array.isArray(zones)?zones:[],errors:errors.slice(0,5)});
 };

@@ -74,7 +74,13 @@ function session(type,w){const goal=sec(C.target),now=predict();
   interval:[null,`2 km pemanasan, ${Math.max(3,Math.min(8,Math.round(e*.6)))} × 800 m di ${p(.96)}, jog 2 menit, 1 km pendinginan.`],
   race:[C.km,`${C.km} km, target ${hms(goal)} (${hms(goal/C.km)}/km). Jangan start terlalu cepat.`],
   rest:[0,'Tidak lari. Jalan santai atau mobilitas ringan.']}[type];
- return{type,text,km}}
+ const rg=(a,b)=>`${hms(a)}-${hms(b)}/km Pace`, q=x=>rg(ten*(x+.02),ten*(x-.02)), gp=goal/C.km;
+ const wu='- 2km Z2 HR', cd='- 1km Z1 HR';
+ const steps={easy:`- ${e}km Z2 HR`,strides:`- ${e}km Z2 HR\n\n5x\n- 20s ${q(.92)}\n- 1m Z1 HR`,long:`- ${k(long)}km Z2 HR`,
+  tempo:`${wu}\n- ${k(e*.5)}km ${q(1.05)}\n${cd}`,
+  interval:`${wu}\n\n${Math.max(3,Math.min(8,Math.round(e*.6)))}x\n- 0.8km ${q(.96)}\n- 2m Z1 HR\n\n${cd}`,
+  race:`- ${C.km}km ${rg(gp*1.02,gp*.98)}`,rest:''}[type];
+ return{type,text,km,steps}}
 function card(x,date,note=''){const z=INT[x.type],h=hr();
  const meter=z?`<div class="z">${[1,2,3,4,5].map(n=>`<i class="${n==z[2]?'z'+n:''}"></i>`).join('')}</div>
  <p class="hr">Zona ${z[2]} · ${h?`${bpm(z[0])}–${bpm(z[1])} bpm`:'HR maks belum terbaca, Sync ulang'}</p>`:'';
@@ -86,23 +92,34 @@ function week(i){const w=info(i),days=C.days,out=[];
   out.push({date,key,x:session(t,w)})}
  return{w,out}}
 const PHASE={base:'Jaga kebugaran',build:'Training block',taper:'Taper',done:'Selesai'};
+async function send(){const today=iso(new Date()),end=iso(addD(noon(today),13));
+ const events=[0,1,2].filter(i=>i<total()).flatMap(i=>week(i).out).filter(d=>d.key>=today&&d.key<=end&&d.x.steps)
+  .map(d=>({date:d.key,name:TYPES[d.x.type],description:d.x.steps}));
+ const note=t=>{const el=$('#sent');if(el)el.textContent=t};
+ if(!load('pw',''))return note('Isi password aplikasi di tab Data dulu.');
+ if(G?.demo||!G)return note('Sync data Garmin asli dulu.');
+ note('Mengirim...');
+ try{const r=await fetch('api/intervals',{method:'POST',headers:{'Content-Type':'application/json','x-app-password':load('pw','')},body:JSON.stringify({events})});
+  const j=await r.json();if(!r.ok)throw Error(j.error);note(`${j.sent} latihan terkirim ke Intervals.icu.`)}
+ catch(e){note('Gagal: '+e.message)}}
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
  const r=ready(),h=hr(),now=predict(),left=C.date?Math.ceil((noon(C.date)-noon(iso(new Date())))/DAY):null;
  $('#hd').innerHTML=`<div class="ring" style="--v:${r.score||0}"><b>${r.score??'--'}</b></div><div><h1>Kesiapan</h1><p>${left>=0&&left!==null?`${left} hari menuju lomba`:'Tanggal lomba belum diisi'}${G?.demo?' (data contoh)':''}</p></div>`;
  const app=$('#app');
  if(tab=='today'){const {w,out}=week(0),today=iso(new Date()),o=out.find(d=>d.key==today)||{date:new Date(),x:session('rest',w)};
   let rec=o.x.type;if(r.score!==null&&rec!='race'){if(r.score<45)rec='rest';else if(r.score<70&&rec!='rest')rec='easy'}
-  const show=t=>{$('#w').innerHTML=card(session(t,w),o.date)};
+  const show=t=>{$('#w').innerHTML=card(session(t,w),o.date,status({key:today,x:o.x}))};
   app.innerHTML=`<div id="w"></div><section><p>${r.why.join('. ')}${rec!=o.x.type?`. Jadwal asli: ${TYPES[o.x.type]}.`:''}</p><label>Ganti latihan</label><select id="pick">${Object.entries(TYPES).filter(([k])=>k!='race').map(([k,v])=>`<option value="${k}" ${k==rec?'selected':''}>${v}</option>`).join('')}</select></section>`+loadCard();
   show(rec);$('#pick').onchange=e=>show(e.target.value)}
  if(tab=='plan'){let html=`<section><h2>${C.km} km, target ${hms(sec(C.target))}</h2><p>${now?`Perkiraan sekarang ${hms(now)}.`:'Belum ada data untuk perkiraan.'}${now&&sec(C.target)<now*.92?' Target terlalu agresif, pace latihan dibatasi.':''}</p>
   <p>VO2max Garmin: ${G?.vo2?Math.round(G.vo2*10)/10:'tidak terbaca'}. Lari 90 hari: ${runs(90).length}.</p>
   ${h?`<p>HR maks ${h.max}, RHR ${h.rest}${h.guess?' (asumsi, isi di tab Data)':''}</p>${[1,2,3,4,5].map(n=>`<span class="chip z${n}">Z${n} ${bpm(.4+n*.1)}–${bpm(.5+n*.1)}</span>`).join('')}`:'<p>HR maks belum terbaca dari Garmin. Sync ulang, atau isi manual di tab Data.</p>'}</section>`;
-  for(let i=0;i<total();i++){const {w,out}=week(i);html+=`<details ${i?'':'open'}><summary>${PHASE[w.phase]}: ${tgl(w.mon)} – ${tgl(addD(w.mon,6))}</summary>${out.filter(d=>d.x.type!='rest').map(d=>card(d.x,d.date)).join('')}</details>`}
-  app.innerHTML=html+`<section><h2>Dasar penyusunan</h2><ul>
+  for(let i=0;i<total();i++){const {w,out}=week(i);html+=`<details ${i?'':'open'}><summary>${PHASE[w.phase]}: ${tgl(w.mon)} – ${tgl(addD(w.mon,6))}</summary>${out.filter(d=>d.x.type!='rest').map(d=>card(d.x,d.date,i?'':status(d))).join('')}</details>`}
+  app.innerHTML=`<section><button id="send">Kirim 14 hari ke Intervals.icu</button><p id="sent"></p></section>`+html+`<section><h2>Dasar penyusunan</h2><ul>
   <li>Mayoritas lari intensitas ringan (Seiler, 2010).</li><li>Zona HR metode cadangan detak jantung (Karvonen, 1957).</li>
   <li>Perkiraan waktu dari VO2max: persamaan Daniels–Gilbert.</li><li>Satu lari tidak melonjak lebih dari 10% dari lari terjauh 30 hari (Frandsen dkk., BJSM 2025).</li>
-  <li>Taper mengurangi volume sekitar 2 minggu (Bosquet dkk., 2007).</li><li>Konversi waktu antar jarak: rumus Riegel.</li></ul><p>Angka km, pace, dan jumlah repetisi adalah turunan aplikasi ini, bukan resep dari studi tersebut.</p></section>`}
+  <li>Taper mengurangi volume sekitar 2 minggu (Bosquet dkk., 2007).</li><li>Konversi waktu antar jarak: rumus Riegel.</li></ul><p>Angka km, pace, dan jumlah repetisi adalah turunan aplikasi ini, bukan resep dari studi tersebut.</p></section>`;
+  $('#send').onclick=send}
  if(tab=='data'){const f=(id,l,t,v)=>`<label>${l}</label><input id="${id}" type="${t}" value="${v??''}">`;
   app.innerHTML=`<section><h2>Sync Garmin</h2>${f('pw','Password aplikasi','password',load('pw',''))}<button id="sync">Sync dari Garmin</button><p>${msg}</p></section>
   <section><h2>Target</h2><label>Jarak</label><select id="km">${[[5,'5K'],[10,'10K'],[21.1,'Half marathon'],[42.2,'Marathon']].map(([v,t])=>`<option value="${v}" ${v==C.km?'selected':''}>${t}</option>`).join('')}</select>
@@ -112,6 +129,17 @@ function render(){document.querySelectorAll('nav button').forEach(b=>b.classList
   $('#sync').onclick=()=>{save('pw',$('#pw').value);sync()};
   $('#ok').onclick=()=>{const v=id=>$('#'+id).value.trim();if(!/^\d{1,2}:\d\d:\d\d$/.test(v('target')))return alert('Format waktu: 00:55:00');
    C={km:+v('km'),target:v('target'),date:v('date'),days:+v('days'),hrmax:v('hrmax'),rhr:v('rhr')};save('cfg',C);tab='plan';render()}}}
+// Cocokkan jadwal dengan lari Garmin pada tanggal yang sama
+function status(d){const today=iso(new Date()), log=load('log',{});
+ // rencana hari lewat dibekukan agar tidak berubah setelah sync
+ if(d.key>=today||!log[d.key]){log[d.key]={type:d.x.type,km:d.x.km};save('log',log)}
+ const plan=log[d.key], done=(G?.runs||[]).filter(r=>r.date==d.key), km=done.reduce((a,r)=>a+r.km,0);
+ if(!done.length)return plan.type=='rest'||d.key>today?'':`<p class="st">${d.key<today?'✕ Terlewat':'○ Belum dikerjakan'}</p>`;
+ const sec=done.reduce((a,r)=>a+r.sec,0), h=hr(), bpmAvg=done[0].avgHr;
+ const full=plan.type!='rest'&&(!plan.km||km>=plan.km*.8);
+ const hard=['easy','strides','long'].includes(plan.type)&&h&&bpmAvg>bpm(.72);
+ return`<p class="st">${plan.type=='rest'?'Lari di hari istirahat':full?'✓ Selesai':'◐ Sebagian'}: ${km.toFixed(1)} km, ${hms(sec/km)}/km${bpmAvg?`, HR ${Math.round(bpmAvg)}`:''}${hard?'. HR di atas zona santai':''}</p>`}
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden)sync()});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
 async function sync(){const pw=load('pw','');if(!pw)return;
  try{msg='Menyinkronkan...';if(tab=='data')render();
